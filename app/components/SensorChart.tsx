@@ -23,10 +23,16 @@ const tooltipTimeFormat = new Intl.DateTimeFormat("en-GB", {
   second: "2-digit",
 });
 
-const numberFormat =new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
 /** At most this many time labels under the x-axis. */
 const MAX_X_LABELS = 6;
+
+/** Indices of up to `max` points, spread evenly from the first to the last (so no two end up side by side). */
+function labelIndices(count: number, max: number): number[] {
+  if (count <= max) return Array.from({ length: count }, (_, i) => i);
+  return Array.from({ length: max }, (_, k) => Math.round((k * (count - 1)) / (max - 1)));
+}
 
 /** The end labels sit inside the axis; the rest are centred on their point. */
 function labelAlign(i: number, count: number): string {
@@ -63,8 +69,8 @@ export default function SensorChart({ sensor, history = [] }: SensorChartProps) 
   const x = (ts: number) => (span > 0 ? ((ts - t0) / span) * 100 : 50);
   const y = (v: number) => ((max - v) / (max - min)) * 100;
 
-  const step = Math.max(1, Math.ceil(points.length / MAX_X_LABELS));
-  const xLabels = points.filter((_, i) => i % step === 0 || i === points.length - 1);
+  const linePoints = points.map((p) => `${x(p.ts)},${y(p.value)}`).join(" ");
+  const xLabels = labelIndices(points.length, MAX_X_LABELS).map((i) => points[i]);
   const yLabels = [max, (max + min) / 2, min];
 
   const minutes = Math.round(span / 60_000);
@@ -123,11 +129,11 @@ export default function SensorChart({ sensor, history = [] }: SensorChartProps) 
                     aria-hidden
                   >
                     <polygon
-                      points={`0,100 ${points.map((p) => `${x(p.ts)},${y(p.value)}`).join(" ")} 100,100`}
+                      points={`0,100 ${linePoints} 100,100`}
                       className={span > 0 ? "fill-[#1D6E75]/10" : "hidden"}
                     />
                     <polyline
-                      points={points.map((p) => `${x(p.ts)},${y(p.value)}`).join(" ")}
+                      points={linePoints}
                       fill="none"
                       stroke="#1D6E75"
                       strokeWidth={2}
@@ -142,7 +148,7 @@ export default function SensorChart({ sensor, history = [] }: SensorChartProps) 
                     const below = y(p.value) < 35; // near the top: open downward so it stays in the chart
                     return (
                       <span
-                        key={p.ts}
+                        key={`${p.ts}-${i}`}
                         tabIndex={0}
                         aria-label={`${reading} at ${time}`}
                         className="group absolute z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full outline-none hover:z-20 focus-visible:z-20 focus-visible:ring-2 focus-visible:ring-[#1D6E75]/40"
@@ -169,7 +175,7 @@ export default function SensorChart({ sensor, history = [] }: SensorChartProps) 
             <div className="relative mt-1 h-3 text-[10px]">
               {xLabels.map((p, i) => (
                 <span
-                  key={p.ts}
+                  key={`${p.ts}-${i}`}
                   className={`absolute whitespace-nowrap ${labelAlign(i, xLabels.length)}`}
                   style={{ left: `${x(p.ts)}%` }}
                 >

@@ -23,23 +23,35 @@ export type Reading = {
   gas_idx: number;
   gas_warm: boolean;
   comfort: number; // 0–100, used as the zone score
-  label?: string; // e.g. "POOR"
+  comfort_index?: number; // 0 POOR … 2 GOOD (not sent by every device)
+  label?: string; // e.g. "POOR", "FAIR", "GOOD"
   simulated?: boolean;
+  ts_synced?: boolean; // device clock synced, so `ts` is real time
+  ota_updated?: boolean;
+  uptime_ms?: number; // device uptime
+  gw_ms?: number; // gateway uptime when it forwarded the reading
 };
 
 /** Which zone each device sits in. Add a line per new device. */
 const DEVICES: Record<string, { location: string; zone: string }> = {
   "node-1": { location: "central-library", zone: "Zone A" },
+  "node-2": { location: "central-library", zone: "Zone B" },
+  "node-3": { location: "central-library", zone: "Zone C" },
 };
 
-/** The API may return one reading, an array, or an array wrapped in an object. */
+/**
+ * The API returns readings grouped by device: { "node-1": [...], "node-2": [...] }.
+ * Also accepts a flat array, an array wrapped in { items | readings | data | Items }, or a single reading.
+ */
 function toList(json: unknown): unknown[] {
   if (Array.isArray(json)) return json;
   if (json && typeof json === "object") {
+    const obj = json as Record<string, unknown>;
     for (const key of ["items", "readings", "data", "Items"]) {
-      const v = (json as Record<string, unknown>)[key];
-      if (Array.isArray(v)) return v;
+      if (Array.isArray(obj[key])) return obj[key];
     }
+    const values = Object.values(obj);
+    if (values.length > 0 && values.every(Array.isArray)) return values.flat();
     return [json];
   }
   return [];
