@@ -1,10 +1,18 @@
 export type Forecast = "up" | "steady" | "down";
 
+/** A zone's forecast is its rating from the score (see zoneForecast): up = Good, steady = Fair, down = Poor. */
 export const forecastLabel: Record<Forecast, string> = {
-  up: "Improving",
-  steady: "Stable",
-  down: "Worsening",
+  up: "Good",
+  steady: "Fair",
+  down: "Poor",
 };
+
+/** Zone rating from its 0–100 score: above 80 is Good, above 40 is Fair, else Poor. */
+export function zoneForecast(score: number): Forecast {
+  if (score > 80) return "up";
+  if (score > 40) return "steady";
+  return "down";
+}
 
 /** One sensor reading. `value` is a string for non-numeric sensors (e.g. a status). */
 export type Sensor = {
