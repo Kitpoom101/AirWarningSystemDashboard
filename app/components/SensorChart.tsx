@@ -13,7 +13,17 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
 });
 
-const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+/** Tooltip time: date + seconds, so an old reading can't pass for today's. */
+const tooltipTimeFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Bangkok",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+const numberFormat =new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
 /** At most this many time labels under the x-axis. */
 const MAX_X_LABELS = 6;
@@ -23,6 +33,13 @@ function labelAlign(i: number, count: number): string {
   if (count > 1 && i === 0) return "";
   if (count > 1 && i === count - 1) return "-translate-x-full";
   return "-translate-x-1/2";
+}
+
+/** Tooltips at the ends open inward so they don't spill past the chart; the rest are centred. */
+function tooltipAlign(i: number, count: number): string {
+  if (count > 1 && i === 0) return "left-0";
+  if (count > 1 && i === count - 1) return "right-0";
+  return "left-1/2 -translate-x-1/2";
 }
 
 /** Line chart of one sensor over the zone's recent live readings. */
@@ -118,15 +135,32 @@ export default function SensorChart({ sensor, history = [] }: SensorChartProps) 
                       vectorEffect="non-scaling-stroke"
                     />
                   </svg>
-                  {/* Dots are HTML so they stay round when the SVG stretches. */}
-                  {points.map((p) => (
-                    <span
-                      key={p.ts}
-                      title={`${timeFormat.format(p.ts)} · ${formatReading({ ...sensor, value: p.value })}`}
-                      className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#1D6E75] bg-white"
-                      style={{ left: `${x(p.ts)}%`, top: `${y(p.value)}%` }}
-                    />
-                  ))}
+                  {/* Dots are HTML so they stay round when the SVG stretches. Hover/focus shows the tooltip. */}
+                  {points.map((p, i) => {
+                    const reading = formatReading({ ...sensor, value: p.value });
+                    const time = tooltipTimeFormat.format(p.ts);
+                    const below = y(p.value) < 35; // near the top: open downward so it stays in the chart
+                    return (
+                      <span
+                        key={p.ts}
+                        tabIndex={0}
+                        aria-label={`${reading} at ${time}`}
+                        className="group absolute z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full outline-none hover:z-20 focus-visible:z-20 focus-visible:ring-2 focus-visible:ring-[#1D6E75]/40"
+                        style={{ left: `${x(p.ts)}%`, top: `${y(p.value)}%` }}
+                      >
+                        <span className="h-2 w-2 rounded-full border-2 border-[#1D6E75] bg-white transition-transform group-hover:scale-150 group-hover:bg-[#1D6E75] group-focus-visible:scale-150 group-focus-visible:bg-[#1D6E75]" />
+                        <span
+                          role="tooltip"
+                          className={`pointer-events-none absolute hidden whitespace-nowrap rounded-sm bg-[#1F3540] px-2 py-1 text-[11px] leading-tight text-white shadow-md group-hover:block group-focus-visible:block ${
+                            below ? "top-full mt-1" : "bottom-full mb-1"
+                          } ${tooltipAlign(i, points.length)}`}
+                        >
+                          <span className="block font-bold tabular-nums">{reading}</span>
+                          <span className="block text-white/75">{time}</span>
+                        </span>
+                      </span>
+                    );
+                  })}
                 </>
               )}
             </div>
