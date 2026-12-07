@@ -48,7 +48,7 @@ function toList(json: unknown): unknown[] {
 const isReading = (r: unknown): r is Reading =>
   !!r && typeof r === "object" && typeof (r as Reading).device_id === "string" && typeof (r as Reading).ts === "number";
 
-/** Latest reading per device. Empty if the key is missing or the API fails (the page then shows mock data). */
+/** Latest reading per device. Empty if the key is missing or the API fails (the page then shows no data, or mock data if USE_MOCK_DATA=true). */
 async function getLatestReadings(): Promise<Reading[]> {
   "use cache";
   cacheLife("seconds");
@@ -103,31 +103,39 @@ function liveLocationSensors(readings: Reading[]): Sensor[] {
   ];
 }
 
-/** Mock locations with each mapped device's latest reading laid over its zone. */
+/**
+ * Set USE_MOCK_DATA=true in .env to fill zones without a device with the mock values below.
+ * Off by default: only zones with a live reading are shown, and locations with none are hidden.
+ */
+const USE_MOCK_DATA = process.env.USE_MOCK_DATA?.trim().toLowerCase() === "true";
+
+/** Each location's zones with the mapped device's latest reading laid over them. */
 export async function getLocations(): Promise<Location[]> {
   await connection(); // live data: never bake a reading into the prerendered shell
   const readings = await getLatestReadings();
 
-  return mockLocations.map((loc) => {
+  return mockLocations.flatMap((loc): Location[] => {
     const here = readings.filter((r) => DEVICES[r.device_id]?.location === loc.id);
-    if (here.length === 0) return loc;
+    if (here.length === 0) return USE_MOCK_DATA ? [loc] : [];
 
-    const zones = loc.zones.map((z): Zone => {
+    const zones = loc.zones.flatMap((z): Zone[] => {
       const r = here.find((r) => DEVICES[r.device_id].zone === z.zone);
-      if (!r) return z;
-      return {
-        ...z,
-        score: Math.round(r.comfort),
-        forecast: LIVE_FORECAST,
-        sensors: liveZoneSensors(r),
-        updatedAt: r.ts,
-      };
+      if (!r) return USE_MOCK_DATA ? [z] : [];
+      return [
+        {
+          ...z,
+          score: Math.round(r.comfort),
+          forecast: LIVE_FORECAST,
+          sensors: liveZoneSensors(r),
+          updatedAt: r.ts,
+        },
+      ];
     });
-    return { ...loc, sensors: liveLocationSensors(here), zones };
+    return [{ ...loc, sensors: liveLocationSensors(here), zones }];
   });
 }
 
-// ---- Mock data — zones without a device keep these values. ----
+// ---- Location/zone layout. The readings are mock values, shown only when USE_MOCK_DATA=true. ----
 
 const locationSensors = (pm25: number, gas: string, f: [Forecast, Forecast]): Sensor[] => [
   { name: "PM2.5", value: pm25, unit: "µg/m³", forecast: f[0] },
