@@ -1,7 +1,7 @@
 import "server-only";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
-import type { Forecast, Location, MapPin, Sensor, Zone } from "./rankings";
+import type { Forecast, HistoryPoint, Location, MapPin, Sensor, Zone } from "./rankings";
 
 // ---- Live feed ----
 // Server-only: the API key never reaches the browser.
@@ -48,8 +48,10 @@ function toList(json: unknown): unknown[] {
 const isReading = (r: unknown): r is Reading =>
   !!r && typeof r === "object" && typeof (r as Reading).device_id === "string" && typeof (r as Reading).ts === "number";
 
-/** Latest reading per device. Empty if the key is missing or the API fails (the page then shows no data, or mock data if USE_MOCK_DATA=true). */
-async function getLatestReadings(): Promise<Reading[]> {
+const byTime = (a: Reading, b: Reading) => a.ts - b.ts || (a.seq ?? 0) - (b.seq ?? 0);
+
+/** Every reading the API returns, oldest first. Empty if the key is missing or the API fails (the page then shows no data, or mock data if USE_MOCK_DATA=true). */
+async function getReadings(): Promise<Reading[]> {
   "use cache";
   cacheLife("seconds");
 
@@ -64,19 +66,22 @@ async function getLatestReadings(): Promise<Reading[]> {
       headers: { "x-api-key": apiKey },
     });
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
-
-    const latest = new Map<string, Reading>();
-    for (const r of toList(await res.json()).filter(isReading)) {
-      const prev = latest.get(r.device_id);
-      if (!prev || r.ts > prev.ts || (r.ts === prev.ts && (r.seq ?? 0) > (prev.seq ?? 0))) {
-        latest.set(r.device_id, r);
-      }
-    }
-    return [...latest.values()];
+    return toList(await res.json()).filter(isReading).sort(byTime);
   } catch (err) {
     console.error("[sensors] Failed to fetch readings:", err);
     return [];
   }
+}
+
+/** Each device's readings, oldest first (so the last one is its latest). */
+function groupByDevice(readings: Reading[]): Map<string, Reading[]> {
+  const byDevice = new Map<string, Reading[]>();
+  for (const r of readings) {
+    const list = byDevice.get(r.device_id);
+    if (list) list.push(r);
+    else byDevice.set(r.device_id, [r]);
+  }
+  return byDevice;
 }
 
 // No history yet, so live values can't show a trend.
@@ -91,6 +96,21 @@ const liveZoneSensors = (r: Reading): Sensor[] => [
   { name: "Noise", value: r.noise, forecast: LIVE_FORECAST },
   { name: "Light", value: r.light, forecast: LIVE_FORECAST },
 ];
+
+/** A device's readings as chart points, with values under the same names as its sensor cards. */
+const toHistory = (readings: Reading[]): HistoryPoint[] =>
+  readings.map((r) => ({
+    ts: r.ts,
+    values: {
+      "PM2.5": r.pm25,
+      "Hazardous Gas": r.gas_idx,
+      Temperature: r.temp_c,
+      Humidity: r.humidity,
+      Noise: r.noise,
+      Light: r.light,
+      Comfort: r.comfort,
+    },
+  }));
 
 /** Building-wide sensors from all of the location's live devices (PM2.5 averaged, worst gas index). */
 function liveLocationSensors(readings: Reading[]): Sensor[] {
@@ -112,15 +132,16 @@ const USE_MOCK_DATA = process.env.USE_MOCK_DATA?.trim().toLowerCase() === "true"
 /** Each location's zones with the mapped device's latest reading laid over them. */
 export async function getLocations(): Promise<Location[]> {
   await connection(); // live data: never bake a reading into the prerendered shell
-  const readings = await getLatestReadings();
+  const devices = [...groupByDevice(await getReadings())].filter(([id]) => DEVICES[id]);
 
   return mockLocations.flatMap((loc): Location[] => {
-    const here = readings.filter((r) => DEVICES[r.device_id]?.location === loc.id);
+    const here = devices.filter(([id]) => DEVICES[id].location === loc.id);
     if (here.length === 0) return USE_MOCK_DATA ? [loc] : [];
 
     const zones = loc.zones.flatMap((z): Zone[] => {
-      const r = here.find((r) => DEVICES[r.device_id].zone === z.zone);
-      if (!r) return USE_MOCK_DATA ? [z] : [];
+      const history = here.find(([id]) => DEVICES[id].zone === z.zone)?.[1];
+      if (!history) return USE_MOCK_DATA ? [z] : [];
+      const r = history[history.length - 1]; // latest
       return [
         {
           ...z,
@@ -128,10 +149,12 @@ export async function getLocations(): Promise<Location[]> {
           forecast: LIVE_FORECAST,
           sensors: liveZoneSensors(r),
           updatedAt: r.ts,
+          history: toHistory(history),
         },
       ];
     });
-    return [{ ...loc, sensors: liveLocationSensors(here), zones }];
+    const latest = here.map(([, list]) => list[list.length - 1]);
+    return [{ ...loc, sensors: liveLocationSensors(latest), zones }];
   });
 }
 

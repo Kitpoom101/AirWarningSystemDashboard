@@ -60,8 +60,13 @@ type ZoneDetailsProps = {
 };
 
 export default function ZoneDetails({ location, zone }: ZoneDetailsProps) {
-  // The chart follows PM2.5 for now; falls back to the first location sensor.
-  const chartSensor = location.sensors.find((s) => s.name === "PM2.5") ?? location.sensors[0];
+  // One chart per field: the comfort score, then every location and zone sensor.
+  // Names must match the keys in the zone's history (see toHistory in ../data/sensors).
+  const charted: Sensor[] = [
+    { name: "Comfort", value: zone.score, forecast: zone.forecast },
+    ...location.sensors,
+    ...zone.sensors,
+  ];
 
   return (
     <div className="flex flex-col gap-4 rounded-sm border border-white/60 bg-[#F1F8FC]/50 p-4 shadow-[0_2px_6px_rgba(0,0,0,0.2)]">
@@ -85,7 +90,18 @@ export default function ZoneDetails({ location, zone }: ZoneDetailsProps) {
       <SensorGroup title="Location sensors" sensors={location.sensors} />
       <SensorGroup title="Zone sensors" sensors={zone.sensors} />
 
-      {chartSensor && <SensorChart sensor={chartSensor} />}
+      <div>
+        <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#1D6E75]">History</h3>
+        {zone.history?.length ? (
+          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+            {charted.map((s) => (
+              <SensorChart key={s.name} sensor={s} history={zone.history} />
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-[#6B6B6B]">No live readings for this zone.</p>
+        )}
+      </div>
     </div>
   );
 }

@@ -14,6 +14,9 @@ export type Sensor = {
   forecast: Forecast;
 };
 
+/** One past live reading: its time (epoch ms) and each sensor's value, keyed by sensor name ("PM2.5", "Temperature", …). */
+export type HistoryPoint = { ts: number; values: Record<string, number> };
+
 /** One monitored zone (sensor area) inside a location. */
 export type Zone = {
   zone: string;
@@ -24,6 +27,8 @@ export type Zone = {
   sensors: Sensor[];
   /** Set when this zone shows a live device reading: the reading's time (epoch ms). */
   updatedAt?: number;
+  /** Recent live readings, oldest first, for the history chart. Unset for zones with no device. */
+  history?: HistoryPoint[];
 };
 
 /** A location (building): building-wide sensors plus one or more zones. */
